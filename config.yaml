@@ -1,0 +1,69 @@
+# AI Arbitrage Engine Configuration
+# This is the default configuration file
+
+server:
+  port: 8080
+  host: "0.0.0.0"
+  read_timeout: 30
+  write_timeout: 30
+
+exchanges:
+  binance:
+    enabled: true
+    api_key: ""  # Set via environment variable BINANCE_API_KEY
+    secret_key: ""  # Set via environment variable BINANCE_SECRET_KEY
+    base_url: "https://api.binance.com"
+    ws_base_url: "wss://stream.binance.com:9443/ws"
+    testnet: false
+    fee_rate: 0.001  # 0.1% taker fee
+
+  bybit:
+    enabled: true
+    api_key: ""  # Set via environment variable BYBIT_API_KEY
+    secret_key: ""  # Set via environment variable BYBIT_SECRET_KEY
+    base_url: "https://api.bybit.com"
+    ws_base_url: "wss://stream.bybit.com/v5/public/spot"
+    testnet: false
+    fee_rate: 0.001  # 0.1% taker fee
+
+trading:
+  symbols:
+    - "BTC/USDT"
+    - "ETH/USDT"
+  min_net_profit_pct: 0.2      # 0.2% minimum profit threshold
+  min_trade_value_usd: 100     # $100 minimum trade value
+  max_pct_of_balance_per_trade: 0.01  # 1% of balance per trade
+  order_type: "LIMIT_IOC"      # Order type for execution
+  max_concurrent_trades: 4     # Maximum concurrent trades
+  book_depth_levels: 20        # Orderbook depth levels to maintain
+  max_book_latency_ms: 1000    # Maximum acceptable book latency
+  execution_timeout_ms: 5000   # Execution timeout in milliseconds
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "arbitrage"
+  password: "password"  # Set via environment variable DB_PASSWORD
+  database: "arbitrage_db"
+  ssl_mode: "disable"
+  max_conns: 10
+  min_conns: 2
+  max_conn_life: 3600
+  reconcile_interval: 5
+
+monitoring:
+  prometheus_enabled: true
+  prometheus_port: 9090
+  grafana_enabled: true
+  grafana_port: 3000
+  alert_webhook_url: ""  # Set webhook URL for alerts
+
+risk:
+  max_exposure_per_asset: 0.1     # 10% max exposure per asset
+  stop_loss_threshold_pct: 0.2    # 0.2% stop loss threshold
+  circuit_breaker_errors: 5       # Errors before circuit breaker
+  circuit_breaker_window: 300     # Circuit breaker window in seconds
+  partial_fill_policy: "conservative"  # conservative, balanced, aggressive
+  max_slippage_pct: 0.1           # 0.1% maximum slippage
+  balance_buffer_pct: 0.05        # 5% balance buffer
+  position_rebalance_pct: 0.3     # 30% position rebalance threshold
