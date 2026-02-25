@@ -92,6 +92,37 @@ CREATE TABLE IF NOT EXISTS system_metrics (
     timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- Asset pairs table for dynamic trading pair management
+CREATE TABLE IF NOT EXISTS asset_pairs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    symbol VARCHAR(20) UNIQUE NOT NULL,  -- e.g., BTC/USDT
+    base_asset VARCHAR(10) NOT NULL,     -- e.g., BTC
+    quote_asset VARCHAR(10) NOT NULL,    -- e.g., USDT
+    enabled BOOLEAN DEFAULT TRUE,
+    min_trade_value_usd DECIMAL(20, 8) DEFAULT 100.0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Exchange configs table for dynamic exchange configuration
+CREATE TABLE IF NOT EXISTS exchange_configs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    exchange_name VARCHAR(50) UNIQUE NOT NULL,  -- binance, bybit, etc.
+    enabled BOOLEAN DEFAULT TRUE,
+    api_key_encrypted TEXT,                     -- Encrypted API key
+    secret_key_encrypted TEXT,                  -- Encrypted secret key
+    base_url VARCHAR(255),                      -- REST API base URL
+    ws_url VARCHAR(255),                        -- WebSocket URL
+    fee_rate DECIMAL(10, 6) DEFAULT 0.001,     -- Trading fee rate (0.1%)
+    testnet BOOLEAN DEFAULT FALSE,
+    rate_limit_per_second INTEGER DEFAULT 10,
+    config_json JSONB,                          -- Additional config as JSON
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+
+
 -- Create indexes for performance
 CREATE INDEX IF NOT EXISTS idx_orders_exchange_symbol ON orders(exchange, symbol);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
@@ -115,6 +146,13 @@ CREATE INDEX IF NOT EXISTS idx_risk_violations_created_at ON risk_violations(cre
 
 CREATE INDEX IF NOT EXISTS idx_system_metrics_name_timestamp ON system_metrics(metric_name, timestamp);
 
+CREATE INDEX IF NOT EXISTS idx_asset_pairs_symbol ON asset_pairs(symbol);
+CREATE INDEX IF NOT EXISTS idx_asset_pairs_enabled ON asset_pairs(enabled);
+CREATE INDEX IF NOT EXISTS idx_asset_pairs_base_quote ON asset_pairs(base_asset, quote_asset);
+
+CREATE INDEX IF NOT EXISTS idx_exchange_configs_name ON exchange_configs(exchange_name);
+CREATE INDEX IF NOT EXISTS idx_exchange_configs_enabled ON exchange_configs(enabled);
+
 -- Create updated_at trigger function
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
@@ -127,6 +165,16 @@ $$ language 'plpgsql';
 -- Create trigger for orders table
 CREATE TRIGGER update_orders_updated_at 
     BEFORE UPDATE ON orders 
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Create trigger for asset_pairs table
+CREATE TRIGGER update_asset_pairs_updated_at 
+    BEFORE UPDATE ON asset_pairs 
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- Create trigger for exchange_configs table
+CREATE TRIGGER update_exchange_configs_updated_at 
+    BEFORE UPDATE ON exchange_configs 
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- Insert initial data

@@ -34,6 +34,10 @@ type Config struct {
 	Exchanges               []common.Exchange `json:"exchanges"`
 	BinanceFeeRate          float64           `json:"binanceFeeRate"`
 	BybitFeeRate            float64           `json:"bybitFeeRate"`
+	OKXFeeRate              float64           `json:"okxFeeRate"`
+	KuCoinFeeRate           float64           `json:"kucoinFeeRate"`
+	GateFeeRate             float64           `json:"gateFeeRate"`
+	BitgetFeeRate           float64           `json:"bitgetFeeRate"`
 	UpdateInterval          time.Duration     `json:"updateInterval"`
 }
 
@@ -139,42 +143,73 @@ func (d *Detector) checkOpportunities(symbol string) {
 		}
 	}
 
-	// Check for arbitrage opportunities between exchanges
-	d.checkBinanceToBybit(symbol, prices)
-	d.checkBybitToBinance(symbol, prices)
+	// Check for arbitrage opportunities between ALL exchange pairs
+	d.checkAllExchangePairs(symbol, prices)
 }
 
-// checkBinanceToBybit checks for arbitrage opportunities from Binance to Bybit
-func (d *Detector) checkBinanceToBybit(symbol string, prices map[common.Exchange]struct {
+// checkAllExchangePairs checks for arbitrage opportunities between ALL exchange pairs
+func (d *Detector) checkAllExchangePairs(symbol string, prices map[common.Exchange]struct {
 	BestBid float64
 	BestAsk float64
 	Valid   bool
 }) {
-	binancePrice, binanceExists := prices[common.ExchangeBinance]
-	bybitPrice, bybitExists := prices[common.ExchangeBybit]
+	// Get list of valid exchanges for this symbol
+	var validExchanges []common.Exchange
+	for exchange, price := range prices {
+		if price.Valid {
+			validExchanges = append(validExchanges, exchange)
+		}
+	}
 
-	if !binanceExists || !bybitExists || !binancePrice.Valid || !bybitPrice.Valid {
+	// Need at least 2 exchanges to arbitrage
+	if len(validExchanges) < 2 {
 		return
 	}
 
-	// Buy on Binance (ask), sell on Bybit (bid)
-	buyPrice := binancePrice.BestAsk
-	sellPrice := bybitPrice.BestBid
+	// Check all possible exchange pairs
+	for i := 0; i < len(validExchanges); i++ {
+		for j := i + 1; j < len(validExchanges); j++ {
+			buyExchange := validExchanges[i]
+			sellExchange := validExchanges[j]
+
+			// Check both directions
+			d.checkExchangePair(symbol, buyExchange, sellExchange, prices)
+			d.checkExchangePair(symbol, sellExchange, buyExchange, prices)
+		}
+	}
+}
+
+// checkExchangePair checks arbitrage opportunity between two specific exchanges
+func (d *Detector) checkExchangePair(
+	symbol string,
+	buyExchange, sellExchange common.Exchange,
+	prices map[common.Exchange]struct {
+		BestBid float64
+		BestAsk float64
+		Valid   bool
+	},
+) {
+	buyPrice := prices[buyExchange].BestAsk   // Buy at ask price
+	sellPrice := prices[sellExchange].BestBid // Sell at bid price
 
 	if sellPrice <= buyPrice {
 		return // No arbitrage opportunity
 	}
 
 	// Calculate executable volume
-	executableVolume := d.calculateExecutableVolume(symbol, common.ExchangeBinance, buyPrice, common.ExchangeBybit, sellPrice)
+	executableVolume := d.calculateExecutableVolume(symbol, buyExchange, buyPrice, sellExchange, sellPrice)
 	if executableVolume <= 0 {
 		return
 	}
 
+	// Get fee rates for exchanges
+	buyFeeRate := d.getFeeRate(buyExchange)
+	sellFeeRate := d.getFeeRate(sellExchange)
+
 	// Calculate net profit
 	netProfit, netProfitPct := d.calculateNetProfit(
 		buyPrice, sellPrice, executableVolume,
-		d.config.BinanceFeeRate, d.config.BybitFeeRate,
+		buyFeeRate, sellFeeRate,
 	)
 
 	// Check if opportunity meets minimum thresholds
@@ -187,41 +222,47 @@ func (d *Detector) checkBinanceToBybit(symbol string, prices map[common.Exchange
 		return
 	}
 
+	// Generate direction string
+	direction := common.ArbitrageDirection(fmt.Sprintf("%s_BUY_%s_SELL",
+		string(buyExchange), string(sellExchange)))
+
 	// Create arbitrage opportunity
 	opportunity := common.ArbitrageOpportunity{
-		ID:        d.generateOpportunityID(symbol, common.ArbDirectionBinanceBuyBybitSell),
+		ID:        d.generateOpportunityID(symbol, direction),
 		Symbol:    symbol,
-		Direction: common.ArbDirectionBinanceBuyBybitSell,
+		Direction: direction,
 		Buy: common.ArbitrageLeg{
-			Exchange:          common.ExchangeBinance,
+			Exchange:          buyExchange,
 			Price:             buyPrice,
 			ExecutableQty:     executableVolume,
-			FeeRate:           d.config.BinanceFeeRate,
-			EstimatedSlippage: d.estimateSlippage(common.ExchangeBinance, executableVolume),
+			FeeRate:           buyFeeRate,
+			EstimatedSlippage: d.estimateSlippage(buyExchange, executableVolume),
 		},
 		Sell: common.ArbitrageLeg{
-			Exchange:          common.ExchangeBybit,
+			Exchange:          sellExchange,
 			Price:             sellPrice,
 			ExecutableQty:     executableVolume,
-			FeeRate:           d.config.BybitFeeRate,
-			EstimatedSlippage: d.estimateSlippage(common.ExchangeBybit, executableVolume),
+			FeeRate:           sellFeeRate,
+			EstimatedSlippage: d.estimateSlippage(sellExchange, executableVolume),
 		},
 		EstimatedNetProfit:    netProfit,
 		EstimatedNetProfitPct: netProfitPct,
 		ExecutableVolume:      executableVolume,
-		Confidence:            d.calculateConfidence(symbol, common.ExchangeBinance, common.ExchangeBybit),
+		Confidence:            d.calculateConfidence(symbol, buyExchange, sellExchange),
 		CreatedAt:             time.Now(),
 	}
 
-	d.logger.Info("Arbitrage opportunity detected",
+	d.logger.Info("💰 Arbitrage opportunity detected",
 		zap.String("id", opportunity.ID),
 		zap.String("symbol", symbol),
-		zap.String("direction", string(opportunity.Direction)),
+		zap.String("buy_exchange", string(buyExchange)),
 		zap.Float64("buy_price", buyPrice),
+		zap.String("sell_exchange", string(sellExchange)),
 		zap.Float64("sell_price", sellPrice),
-		zap.Float64("net_profit", netProfit),
+		zap.Float64("spread_pct", (sellPrice-buyPrice)/buyPrice*100),
+		zap.Float64("net_profit_usd", netProfit),
 		zap.Float64("net_profit_pct", netProfitPct),
-		zap.Float64("executable_volume", executableVolume))
+		zap.Float64("volume", executableVolume))
 
 	// Update metrics
 	d.updateMetrics(opportunity)
@@ -230,90 +271,36 @@ func (d *Detector) checkBinanceToBybit(symbol string, prices map[common.Exchange
 	d.emitOpportunity(opportunity)
 }
 
-// checkBybitToBinance checks for arbitrage opportunities from Bybit to Binance
-func (d *Detector) checkBybitToBinance(symbol string, prices map[common.Exchange]struct {
-	BestBid float64
-	BestAsk float64
-	Valid   bool
-}) {
-	binancePrice, binanceExists := prices[common.ExchangeBinance]
-	bybitPrice, bybitExists := prices[common.ExchangeBybit]
-
-	if !binanceExists || !bybitExists || !binancePrice.Valid || !bybitPrice.Valid {
-		return
+// getFeeRate returns the fee rate for a given exchange
+func (d *Detector) getFeeRate(exchange common.Exchange) float64 {
+	switch exchange {
+	case common.ExchangeBinance:
+		return d.config.BinanceFeeRate
+	case common.ExchangeBybit:
+		return d.config.BybitFeeRate
+	case common.ExchangeOKX:
+		if d.config.OKXFeeRate > 0 {
+			return d.config.OKXFeeRate
+		}
+		return 0.001
+	case common.ExchangeKuCoin:
+		if d.config.KuCoinFeeRate > 0 {
+			return d.config.KuCoinFeeRate
+		}
+		return 0.001
+	case common.ExchangeGate:
+		if d.config.GateFeeRate > 0 {
+			return d.config.GateFeeRate
+		}
+		return 0.0015 // Gate.io default 0.15%
+	case common.ExchangeBitget:
+		if d.config.BitgetFeeRate > 0 {
+			return d.config.BitgetFeeRate
+		}
+		return 0.001
+	default:
+		return 0.001 // Default 0.1% fee
 	}
-
-	// Buy on Bybit (ask), sell on Binance (bid)
-	buyPrice := bybitPrice.BestAsk
-	sellPrice := binancePrice.BestBid
-
-	if sellPrice <= buyPrice {
-		return // No arbitrage opportunity
-	}
-
-	// Calculate executable volume
-	executableVolume := d.calculateExecutableVolume(symbol, common.ExchangeBybit, buyPrice, common.ExchangeBinance, sellPrice)
-	if executableVolume <= 0 {
-		return
-	}
-
-	// Calculate net profit
-	netProfit, netProfitPct := d.calculateNetProfit(
-		buyPrice, sellPrice, executableVolume,
-		d.config.BybitFeeRate, d.config.BinanceFeeRate,
-	)
-
-	// Check if opportunity meets minimum thresholds
-	if netProfitPct < d.config.MinNetProfitPct {
-		return
-	}
-
-	tradeValue := executableVolume * buyPrice
-	if tradeValue < d.config.MinTradeValueUSD {
-		return
-	}
-
-	// Create arbitrage opportunity
-	opportunity := common.ArbitrageOpportunity{
-		ID:        d.generateOpportunityID(symbol, common.ArbDirectionBybitBuyBinanceSell),
-		Symbol:    symbol,
-		Direction: common.ArbDirectionBybitBuyBinanceSell,
-		Buy: common.ArbitrageLeg{
-			Exchange:          common.ExchangeBybit,
-			Price:             buyPrice,
-			ExecutableQty:     executableVolume,
-			FeeRate:           d.config.BybitFeeRate,
-			EstimatedSlippage: d.estimateSlippage(common.ExchangeBybit, executableVolume),
-		},
-		Sell: common.ArbitrageLeg{
-			Exchange:          common.ExchangeBinance,
-			Price:             sellPrice,
-			ExecutableQty:     executableVolume,
-			FeeRate:           d.config.BinanceFeeRate,
-			EstimatedSlippage: d.estimateSlippage(common.ExchangeBinance, executableVolume),
-		},
-		EstimatedNetProfit:    netProfit,
-		EstimatedNetProfitPct: netProfitPct,
-		ExecutableVolume:      executableVolume,
-		Confidence:            d.calculateConfidence(symbol, common.ExchangeBybit, common.ExchangeBinance),
-		CreatedAt:             time.Now(),
-	}
-
-	d.logger.Info("Arbitrage opportunity detected",
-		zap.String("id", opportunity.ID),
-		zap.String("symbol", symbol),
-		zap.String("direction", string(opportunity.Direction)),
-		zap.Float64("buy_price", buyPrice),
-		zap.Float64("sell_price", sellPrice),
-		zap.Float64("net_profit", netProfit),
-		zap.Float64("net_profit_pct", netProfitPct),
-		zap.Float64("executable_volume", executableVolume))
-
-	// Update metrics
-	d.updateMetrics(opportunity)
-
-	// Emit opportunity
-	d.emitOpportunity(opportunity)
 }
 
 // calculateExecutableVolume calculates the maximum executable volume for an arbitrage trade

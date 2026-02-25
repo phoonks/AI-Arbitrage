@@ -326,40 +326,15 @@ func (m *Manager) sortPriceLevels(levels *[]common.PriceLevel) {
 	}
 }
 
-// requestSnapshot requests a fresh snapshot from the exchange
+// requestSnapshot is deprecated - we use WebSocket-only to avoid API bans
+// Keeping this function for backward compatibility but it does nothing
 func (m *Manager) requestSnapshot(exchange common.Exchange, symbol string) {
-	adapter, exists := m.adapters[exchange]
-	if !exists {
-		m.logger.Error("Adapter not found for snapshot request",
-			zap.String("exchange", string(exchange)))
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	snapshot, err := adapter.GetSnapshot(ctx, symbol)
-	if err != nil {
-		m.logger.Error("Failed to get snapshot",
-			zap.String("exchange", string(exchange)),
-			zap.String("symbol", symbol),
-			zap.Error(err))
-		return
-	}
-
-	// Process the snapshot as an event
-	event := common.OrderbookEvent{
-		Exchange:     snapshot.Exchange,
-		Symbol:       snapshot.Symbol,
-		Bids:         snapshot.Bids,
-		Asks:         snapshot.Asks,
-		LastUpdateID: snapshot.LastUpdateID,
-		Timestamp:    snapshot.Timestamp,
-		SourceTime:   snapshot.SourceTime,
-		IsSnapshot:   true,
-	}
-
-	m.processOrderbookEvent(event)
+	// DISABLED: This function was causing API rate limit bans
+	// We now rely purely on WebSocket streams for orderbook updates
+	// The initial snapshot will come from the first WebSocket message
+	m.logger.Debug("requestSnapshot called but disabled (WebSocket-only mode)",
+		zap.String("exchange", string(exchange)),
+		zap.String("symbol", symbol))
 }
 
 // periodicResync performs periodic resync of orderbooks
@@ -376,35 +351,56 @@ func (m *Manager) periodicResync(ctx context.Context) {
 		case <-m.stopChan:
 			return
 		case <-ticker.C:
-			m.resyncOrderbooks()
+			m.checkOrderbookHealth()
 		}
 	}
 }
 
-// resyncOrderbooks resyncs all orderbooks
-func (m *Manager) resyncOrderbooks() {
+// checkOrderbookHealth checks orderbook health without making API calls
+func (m *Manager) checkOrderbookHealth() {
 	m.orderbookMux.RLock()
 	defer m.orderbookMux.RUnlock()
 
+	staleCount := 0
+	totalCount := 0
+
 	for symbol, exchanges := range m.orderbooks {
 		for exchange, state := range exchanges {
+			totalCount++
+
 			state.Mutex.RLock()
 			isValid := state.IsValid
 			lastUpdate := state.LastUpdate
+			age := time.Since(lastUpdate)
 			state.Mutex.RUnlock()
 
-			// Check if orderbook is stale
-			if !isValid || time.Since(lastUpdate) > time.Duration(m.config.MaxBookLatencyMs)*time.Millisecond {
-				m.logger.Info("Resyncing stale orderbook",
+			// Just log stale orderbooks, don't request snapshots
+			if !isValid || age > time.Duration(m.config.MaxBookLatencyMs)*time.Millisecond {
+				staleCount++
+				m.logger.Debug("Stale orderbook detected",
 					zap.String("exchange", string(exchange)),
 					zap.String("symbol", symbol),
 					zap.Bool("is_valid", isValid),
-					zap.Duration("age", time.Since(lastUpdate)))
-
-				go m.requestSnapshot(exchange, symbol)
+					zap.Float64("age_seconds", age.Seconds()))
 			}
 		}
 	}
+
+	if staleCount > 0 {
+		m.logger.Info("Orderbook health check",
+			zap.Int("total", totalCount),
+			zap.Int("stale", staleCount),
+			zap.Int("healthy", totalCount-staleCount))
+	}
+}
+
+// resyncOrderbooks is deprecated - we use WebSocket-only to avoid API bans
+// Keeping this function for backward compatibility but it does nothing
+func (m *Manager) resyncOrderbooks() {
+	// DISABLED: This function was causing API rate limit bans
+	// We now rely purely on WebSocket streams for orderbook updates
+	// If a WebSocket disconnects, it will automatically reconnect
+	m.logger.Debug("resyncOrderbooks called but disabled (WebSocket-only mode)")
 }
 
 // broadcastEvent broadcasts an event to all subscribers

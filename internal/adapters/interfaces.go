@@ -46,6 +46,10 @@ type ExchangeAdapter interface {
 type AdapterFactory interface {
 	CreateBinanceAdapter(config BinanceConfig) (ExchangeAdapter, error)
 	CreateBybitAdapter(config BybitConfig) (ExchangeAdapter, error)
+	CreateOKXAdapter(config OKXConfig) (ExchangeAdapter, error)
+	CreateKuCoinAdapter(config KuCoinConfig) (ExchangeAdapter, error)
+	CreateGateAdapter(config GateConfig) (ExchangeAdapter, error)
+	CreateBitgetAdapter(config BitgetConfig) (ExchangeAdapter, error)
 }
 
 // BinanceConfig holds Binance-specific configuration

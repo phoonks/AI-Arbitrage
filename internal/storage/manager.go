@@ -33,6 +33,7 @@ type ManagerConfig struct {
 	BalanceSnapshotInterval time.Duration
 	DataCleanupInterval     time.Duration
 	BalanceRetentionDays    int
+	MonitorOnly             bool // If true, skip balance monitoring
 }
 
 // NewManager creates a new storage manager
@@ -85,14 +86,20 @@ func NewManager(config ManagerConfig, adapters map[common.Exchange]adapters.Exch
 func (m *Manager) Start(ctx context.Context, config ManagerConfig) error {
 	m.logger.Info("Starting storage manager")
 
-	// Start reconciliation service
-	if err := m.reconciliation.Start(ctx); err != nil {
-		return fmt.Errorf("failed to start reconciliation service: %w", err)
-	}
+	// Start reconciliation service only if not in monitor-only mode
+	if !config.MonitorOnly {
+		if err := m.reconciliation.Start(ctx); err != nil {
+			return fmt.Errorf("failed to start reconciliation service: %w", err)
+		}
 
-	// Start balance snapshot routine
-	m.balanceSnapshotTicker = time.NewTicker(config.BalanceSnapshotInterval)
-	go m.balanceSnapshotRoutine(ctx)
+		// Start balance snapshot routine only if not in monitor-only mode
+		m.balanceSnapshotTicker = time.NewTicker(config.BalanceSnapshotInterval)
+		go m.balanceSnapshotRoutine(ctx)
+
+		m.logger.Info("Balance monitoring and reconciliation enabled")
+	} else {
+		m.logger.Info("Monitor-only mode: Balance monitoring and reconciliation disabled")
+	}
 
 	// Start data cleanup routine
 	m.dataCleanupTicker = time.NewTicker(config.DataCleanupInterval)
@@ -153,6 +160,11 @@ func (m *Manager) GetOpportunityRepository() *OpportunityRepository {
 	return m.opportunityRepo
 }
 
+// GetDatabase returns the database instance
+func (m *Manager) GetDatabase() *Database {
+	return m.db
+}
+
 // balanceSnapshotRoutine periodically saves balance snapshots
 func (m *Manager) balanceSnapshotRoutine(ctx context.Context) {
 	m.logger.Info("Balance snapshot routine started")
@@ -171,12 +183,18 @@ func (m *Manager) balanceSnapshotRoutine(ctx context.Context) {
 
 // snapshotBalances captures balance snapshots from all exchanges
 func (m *Manager) snapshotBalances(ctx context.Context) {
+	// Skip if no adapters configured (monitor-only mode with placeholder keys)
+	if len(m.adapters) == 0 {
+		return
+	}
+
 	balances := make(map[common.Exchange]map[string]common.Balance)
 
 	for exchange, adapter := range m.adapters {
 		exchangeBalances, err := adapter.GetBalance(ctx)
 		if err != nil {
-			m.logger.Warn("Failed to get balance for snapshot",
+			// Only log at debug level to reduce noise in monitor-only mode
+			m.logger.Debug("Failed to get balance for snapshot",
 				zap.String("exchange", string(exchange)),
 				zap.Error(err))
 			continue

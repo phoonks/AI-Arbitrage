@@ -132,6 +132,9 @@ func (b *BinanceAdapter) SubscribeOrderbook(ctx context.Context, symbol string, 
 func (b *BinanceAdapter) handleOrderbookMessages(ctx context.Context, ch chan<- common.OrderbookEvent) {
 	defer b.wg.Done()
 	defer func() {
+		if r := recover(); r != nil {
+			b.logger.Error("Recovered from panic in handleOrderbookMessages", zap.Any("panic", r))
+		}
 		b.wsMutex.Lock()
 		if b.wsConn != nil {
 			b.wsConn.Close()
@@ -158,7 +161,13 @@ func (b *BinanceAdapter) handleOrderbookMessages(ctx context.Context, ch chan<- 
 
 			messageType, message, err := conn.ReadMessage()
 			if err != nil {
-				b.logger.Error("Failed to read WebSocket message", zap.Error(err))
+				// Check if it's a normal close or context cancellation
+				if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+					b.logger.Debug("WebSocket closed normally", zap.Error(err))
+					return
+				}
+				// For other errors, log and return to allow reconnection
+				b.logger.Warn("WebSocket read error, connection will reconnect", zap.Error(err))
 				return
 			}
 
@@ -402,6 +411,7 @@ func (b *BinanceAdapter) GetBalance(ctx context.Context) (map[string]common.Bala
 	endpoint := fmt.Sprintf("%s/api/v3/account", b.config.BaseURL)
 
 	params := url.Values{}
+	params.Set("timestamp", fmt.Sprintf("%d", time.Now().UnixMilli()))
 	signature := b.generateSignature(params.Encode())
 	params.Set("signature", signature)
 

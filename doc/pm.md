@@ -24,7 +24,8 @@ Primary goals:
 
 - Exchanges: **Binance (spot)** and **Bybit (spot)**.
 - Strategy: pure **inventory arbitrage** (both exchanges hold pre-funded balances). No per-trade cross-exchange transfers.
-- Assets: configurable symbols (e.g., BTC/USDT, ETH/USDT). Start with 1–3 pairs.
+- Assets: **Dynamic asset pairs from database** - Top 50 market cap cryptocurrencies from CoinGecko (e.g., BTC/USDT, ETH/USDT, SOL/USDT, etc.). System automatically monitors all enabled pairs.
+- **Configuration Storage**: All asset pairs and exchange settings stored in PostgreSQL database for dynamic management without code changes.
 - Language/Stack: **Golang** primary. Small helper services (Python) allowed for backtesting, if needed.
 - Deployment: Dockerized services, running on internal VPS / private cloud. CI using GitHub Actions (optional).
 - Legal/regulatory compliance is the user's responsibility; system provides logs for reporting.
@@ -200,6 +201,8 @@ net_profit = net_per_unit * executable_volume
 - `orders` (order_id, client_order_id, exchange, symbol, side, price, qty, status, created_at, updated_at)
 - `trades` (trade_id, buy_order_id, sell_order_id, symbol, qty, avg_buy_price, avg_sell_price, fees, net_pnl, created_at)
 - `balances_snapshot` (exchange, asset, available, locked, timestamp)
+- **`asset_pairs`** (id, symbol, base_asset, quote_asset, enabled, min_trade_value, coingecko_id, market_cap_rank, last_updated)
+- **`exchange_configs`** (id, exchange_name, enabled, api_key_encrypted, secret_key_encrypted, base_url, ws_url, fee_rate, testnet, config_json, last_updated)
 
 **Calculations:**
 - Realized PnL per completed two-leg trade.
@@ -367,7 +370,38 @@ Estimates are illustrative and can be tightened once you choose scope (number of
 
 ---
 
-## 13. Next actions (pick any)
+## 13. Dynamic Configuration Management
+
+### Asset Pair Management
+- **Database-Driven**: All trading pairs stored in `asset_pairs` table
+- **CoinGecko Integration**: Automatic sync of top 50 market cap cryptocurrencies
+- **Dynamic Updates**: Add/remove pairs without restarting the engine
+- **Pair Filtering**: Enable/disable specific pairs based on liquidity, volatility, or performance
+
+### Exchange Configuration Management
+- **Database-Driven**: Exchange settings stored in `exchange_configs` table
+- **Encrypted Credentials**: API keys encrypted at rest using AES-256
+- **Hot Reload**: Configuration changes applied without service restart
+- **Multi-Exchange Support**: Easy addition of new exchanges (Kraken, OKX, etc.)
+
+### CoinGecko Integration
+- **Top 50 Sync**: Periodic fetch of top 50 cryptocurrencies by market cap
+- **Metadata Enrichment**: Store market cap rank, CoinGecko ID for reference
+- **Automatic Pair Creation**: Generate trading pairs (e.g., BTC/USDT, ETH/USDT) for all top assets
+- **Update Frequency**: Daily sync to capture market cap changes
+
+### Configuration API Endpoints
+- `GET /api/v1/config/pairs` - List all asset pairs
+- `POST /api/v1/config/pairs` - Add new asset pair
+- `PUT /api/v1/config/pairs/:id` - Update pair settings
+- `DELETE /api/v1/config/pairs/:id` - Disable pair
+- `GET /api/v1/config/exchanges` - List exchange configurations
+- `PUT /api/v1/config/exchanges/:id` - Update exchange settings
+- `POST /api/v1/config/sync-coingecko` - Trigger CoinGecko sync
+
+---
+
+## 14. Next actions (pick any)
 
 - I can generate the **Golang starter repo skeleton** (interfaces, key components) next.
 - Or I can produce the **Execution Strategy + Risk Policy** doc.

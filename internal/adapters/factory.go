@@ -57,6 +57,70 @@ func (f *AdapterFactoryImpl) CreateBybitAdapter(config BybitConfig) (ExchangeAda
 	return NewBybitAdapter(config, f.logger), nil
 }
 
+// CreateOKXAdapter creates a new OKX adapter
+func (f *AdapterFactoryImpl) CreateOKXAdapter(config OKXConfig) (ExchangeAdapter, error) {
+	if config.APIKey == "" || config.SecretKey == "" {
+		f.logger.Warn("OKX API credentials not provided - market data only mode")
+	}
+
+	if config.BaseURL == "" {
+		config.BaseURL = "https://www.okx.com"
+	}
+
+	if config.WSBaseURL == "" {
+		config.WSBaseURL = "wss://ws.okx.com:8443/ws/v5/public"
+	}
+
+	return NewOKXAdapter(config, f.logger), nil
+}
+
+// CreateKuCoinAdapter creates a new KuCoin adapter
+func (f *AdapterFactoryImpl) CreateKuCoinAdapter(config KuCoinConfig) (ExchangeAdapter, error) {
+	if config.APIKey == "" || config.SecretKey == "" {
+		f.logger.Warn("KuCoin API credentials not provided - market data only mode")
+	}
+
+	if config.BaseURL == "" {
+		config.BaseURL = "https://api.kucoin.com"
+	}
+
+	return NewKuCoinAdapter(config, f.logger), nil
+}
+
+// CreateGateAdapter creates a new Gate.io adapter
+func (f *AdapterFactoryImpl) CreateGateAdapter(config GateConfig) (ExchangeAdapter, error) {
+	if config.APIKey == "" || config.SecretKey == "" {
+		f.logger.Warn("Gate.io API credentials not provided - market data only mode")
+	}
+
+	if config.BaseURL == "" {
+		config.BaseURL = "https://api.gateio.ws"
+	}
+
+	if config.WSBaseURL == "" {
+		config.WSBaseURL = "wss://api.gateio.ws/ws/v4/"
+	}
+
+	return NewGateAdapter(config, f.logger), nil
+}
+
+// CreateBitgetAdapter creates a new Bitget adapter
+func (f *AdapterFactoryImpl) CreateBitgetAdapter(config BitgetConfig) (ExchangeAdapter, error) {
+	if config.APIKey == "" || config.SecretKey == "" {
+		f.logger.Warn("Bitget API credentials not provided - market data only mode")
+	}
+
+	if config.BaseURL == "" {
+		config.BaseURL = "https://api.bitget.com"
+	}
+
+	if config.WSBaseURL == "" {
+		config.WSBaseURL = "wss://ws.bitget.com/v2/ws/public"
+	}
+
+	return NewBitgetAdapter(config, f.logger), nil
+}
+
 // CreateAdapter creates an adapter based on exchange type
 func (f *AdapterFactoryImpl) CreateAdapter(exchange common.Exchange, binanceConfig BinanceConfig, bybitConfig BybitConfig) (ExchangeAdapter, error) {
 	switch exchange {

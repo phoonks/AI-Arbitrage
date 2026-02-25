@@ -66,6 +66,7 @@ type TradingConfig struct {
 	BookDepthLevels         int      `mapstructure:"book_depth_levels"`
 	MaxBookLatencyMs        int      `mapstructure:"max_book_latency_ms"`
 	ExecutionTimeoutMs      int      `mapstructure:"execution_timeout_ms"`
+	MonitorOnly             bool     `mapstructure:"monitor_only"` // If true, only monitor and save opportunities without trading
 }
 
 // DatabaseConfig holds database configuration
@@ -175,6 +176,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("trading.book_depth_levels", 20)
 	v.SetDefault("trading.max_book_latency_ms", 1000)
 	v.SetDefault("trading.execution_timeout_ms", 5000)
+	v.SetDefault("trading.monitor_only", false)
 
 	// Database defaults
 	v.SetDefault("database.host", "localhost")
@@ -242,6 +244,11 @@ func loadEnvVars(v *viper.Viper) {
 	if bybitSecretKey := os.Getenv("BYBIT_SECRET_KEY"); bybitSecretKey != "" {
 		v.Set("exchanges.bybit.secret_key", bybitSecretKey)
 	}
+
+	// Trading config
+	if monitorOnly := os.Getenv("TRADING_MONITOR_ONLY"); monitorOnly != "" {
+		v.Set("trading.monitor_only", monitorOnly == "true" || monitorOnly == "1")
+	}
 }
 
 // validateConfig validates the configuration
@@ -269,9 +276,7 @@ func validateConfig(config *Config) error {
 	if len(config.Trading.Symbols) == 0 {
 		return fmt.Errorf("at least one trading symbol is required")
 	}
-	if config.Trading.MinNetProfitPct <= 0 {
-		return fmt.Errorf("min_net_profit_pct must be positive")
-	}
+	// Allow negative min_net_profit_pct for monitoring purposes (to capture all spreads)
 	if config.Trading.MinTradeValueUSD <= 0 {
 		return fmt.Errorf("min_trade_value_usd must be positive")
 	}
@@ -337,6 +342,7 @@ func GetDefaultConfig() *Config {
 			BookDepthLevels:         20,
 			MaxBookLatencyMs:        1000,
 			ExecutionTimeoutMs:      5000,
+			MonitorOnly:             false,
 		},
 		Database: DatabaseConfig{
 			Host:              "localhost",

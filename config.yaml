@@ -30,20 +30,21 @@ trading:
   symbols:
     - "BTC/USDT"
     - "ETH/USDT"
-  min_net_profit_pct: 0.2      # 0.2% minimum profit threshold
-  min_trade_value_usd: 100     # $100 minimum trade value
+  min_net_profit_pct: -0.5      # -0.5% to capture ALL spreads (even negative after fees)
+  min_trade_value_usd: 10       # $10 minimum trade value (lowered)
   max_pct_of_balance_per_trade: 0.01  # 1% of balance per trade
   order_type: "LIMIT_IOC"      # Order type for execution
   max_concurrent_trades: 4     # Maximum concurrent trades
   book_depth_levels: 20        # Orderbook depth levels to maintain
   max_book_latency_ms: 1000    # Maximum acceptable book latency
   execution_timeout_ms: 5000   # Execution timeout in milliseconds
+  monitor_only: true           # Set to true to only monitor and save opportunities without trading
 
 database:
   host: "localhost"
   port: 5432
   user: "arbitrage"
-  password: "password"  # Set via environment variable DB_PASSWORD
+  password: "arbitrage_password"  # Set via environment variable DB_PASSWORD
   database: "arbitrage_db"
   ssl_mode: "disable"
   max_conns: 10

@@ -156,6 +156,9 @@ func (b *BybitAdapter) SubscribeOrderbook(ctx context.Context, symbol string, ch
 func (b *BybitAdapter) handleOrderbookMessages(ctx context.Context, ch chan<- common.OrderbookEvent) {
 	defer b.wg.Done()
 	defer func() {
+		if r := recover(); r != nil {
+			b.logger.Error("Recovered from panic in handleOrderbookMessages", zap.Any("panic", r))
+		}
 		b.wsMutex.Lock()
 		if b.wsConn != nil {
 			b.wsConn.Close()
@@ -182,7 +185,13 @@ func (b *BybitAdapter) handleOrderbookMessages(ctx context.Context, ch chan<- co
 
 			_, message, err := conn.ReadMessage()
 			if err != nil {
-				b.logger.Error("Failed to read WebSocket message", zap.Error(err))
+				// Check if it's a normal close or context cancellation
+				if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+					b.logger.Debug("WebSocket closed normally", zap.Error(err))
+					return
+				}
+				// For other errors, log and return to allow reconnection
+				b.logger.Warn("WebSocket read error, connection will reconnect", zap.Error(err))
 				return
 			}
 
@@ -429,31 +438,31 @@ func (b *BybitAdapter) CancelOrder(ctx context.Context, orderID string) error {
 func (b *BybitAdapter) GetBalance(ctx context.Context) (map[string]common.Balance, error) {
 	endpoint := fmt.Sprintf("%s/v5/account/wallet-balance", b.config.BaseURL)
 
-	params := map[string]interface{}{
-		"accountType": "UNIFIED",
-	}
-
-	// Add signature
 	timestamp := time.Now().UnixMilli()
-	params["timestamp"] = timestamp
 
-	reqBody, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
+	// Build query parameters
+	params := url.Values{}
+	params.Set("accountType", "UNIFIED")
 
-	signature := b.generateSignature(string(reqBody), timestamp)
+	// Generate signature for GET request (timestamp + apiKey + recv_window + queryString)
+	recvWindow := "5000"
+	paramStr := fmt.Sprintf("%d%s%s%s", timestamp, b.config.APIKey, recvWindow, params.Encode())
+	h := hmac.New(sha256.New, []byte(b.config.SecretKey))
+	h.Write([]byte(paramStr))
+	signature := hex.EncodeToString(h.Sum(nil))
 
-	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, strings.NewReader(string(reqBody)))
+	reqURL := fmt.Sprintf("%s?%s", endpoint, params.Encode())
+
+	req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-BAPI-API-KEY", b.config.APIKey)
 	req.Header.Set("X-BAPI-SIGN", signature)
 	req.Header.Set("X-BAPI-SIGN-TYPE", "2")
 	req.Header.Set("X-BAPI-TIMESTAMP", fmt.Sprintf("%d", timestamp))
+	req.Header.Set("X-BAPI-RECV-WINDOW", recvWindow)
 
 	resp, err := b.httpClient.Do(req)
 	if err != nil {

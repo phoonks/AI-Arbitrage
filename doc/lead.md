@@ -116,14 +116,20 @@
 
 ### **Phase 5 — DB, Accounting & Reconciliation (Week 5–6)**
 **Owner:** Dev-E  
-- Define Postgres schema (`orders`, `trades`, `balances_snapshot`)  
+- Define Postgres schema (`orders`, `trades`, `balances_snapshot`, **`asset_pairs`**, **`exchange_configs`**)  
 - Implement GORM or `pgx` layer  
 - Reconciliation job: query open orders & resync status  
 - Compute realized PnL  
+- **CoinGecko Integration**: Fetch top 50 market cap cryptocurrencies and populate `asset_pairs` table
+- **Dynamic Configuration**: Load trading pairs and exchange settings from database
+- **Configuration API**: Endpoints for managing pairs and exchange settings
 
 **Deliverables:**  
 ✅ PnL JSON API  
 ✅ Periodic reconciliation with alert on mismatch  
+✅ **Asset pair management system with CoinGecko sync**  
+✅ **Exchange configuration management with encrypted credentials**  
+✅ **Configuration API endpoints**  
 
 ---
 

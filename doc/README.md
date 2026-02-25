@@ -71,7 +71,7 @@ The system uses `config.yaml` for configuration with environment variable overri
 
 ```yaml
 trading:
-  symbols: ["BTC/USDT", "ETH/USDT"]
+  symbols: ["BTC/USDT", "ETH/USDT"]  # Or load from database (see CoinGecko integration)
   min_net_profit_pct: 0.2  # 0.2% minimum profit
   min_trade_value_usd: 100 # $100 minimum trade value
 
@@ -80,6 +80,20 @@ risk:
   stop_loss_threshold_pct: 0.2   # 0.2% stop loss
   circuit_breaker_errors: 5      # Errors before circuit breaker
 ```
+
+### 🌐 CoinGecko Top 50 Integration (NEW!)
+
+Automatically monitor the top 50 cryptocurrencies by market cap:
+
+```bash
+# Sync top 50 from CoinGecko
+.\sync-coingecko.bat
+
+# View pairs in database
+psql -U arbitrage -d arbitrage_db -c "SELECT symbol, market_cap_rank FROM asset_pairs ORDER BY market_cap_rank LIMIT 10;"
+```
+
+See `COINGECKO_INTEGRATION_GUIDE.md` for details.
 
 ## 🔐 Security
 
@@ -143,7 +157,7 @@ ENV=development ./arb-engine
 - **Phase 2** ✅: Exchange Adapters (Binance & Bybit connectors)
 - **Phase 3** ✅: Market Data & Detector (L2 books, spread calculation)
 - **Phase 4** ✅: Execution & Risk Engine (Trade execution, risk controls)
-- **Phase 5** ✅: Database & PnL (PostgreSQL, reconciliation)
+- **Phase 5** ✅: Database & PnL (PostgreSQL, reconciliation, **CoinGecko top 50 integration**)
 - **Phase 6** ⏳: Monitoring & Alerts (Grafana, notifications)
 - **Phase 7** ⏳: QA & Testing (Unit tests, paper trading)
 

@@ -10,6 +10,10 @@ type Exchange string
 const (
 	ExchangeBinance Exchange = "binance"
 	ExchangeBybit   Exchange = "bybit"
+	ExchangeOKX     Exchange = "okx"
+	ExchangeKuCoin  Exchange = "kucoin"
+	ExchangeGate    Exchange = "gate"
+	ExchangeBitget  Exchange = "bitget"
 )
 
 // OrderSide represents buy or sell

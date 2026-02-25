@@ -558,7 +558,8 @@ func (r *RiskControllerImpl) updateBalances(ctx context.Context) {
 		// Update balances
 		balances, err := adapter.GetBalance(ctx)
 		if err != nil {
-			r.logger.Error("Failed to get balance",
+			// Only log at debug level to reduce noise when API keys are not configured
+			r.logger.Debug("Failed to get balance",
 				zap.String("exchange", string(exchange)),
 				zap.Error(err))
 			r.RecordError(exchange, err)
